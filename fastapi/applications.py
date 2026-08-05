@@ -1,5 +1,6 @@
 import os
 from collections.abc import Awaitable, Callable, Coroutine, Sequence
+from datetime import datetime
 from enum import Enum
 from typing import Annotated, Any, Literal, TypeVar
 
@@ -736,6 +737,41 @@ class FastAPI(Starlette):
                 """
             ),
         ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The sunset date/time for this *path operation* (RFC 8594).
+
+                When set, responses include a `Sunset` header in RFC 7231 date format,
+                and OpenAPI includes `x-sunset` (ISO 8601).
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The date/time when this *path operation* became deprecated (RFC 8898).
+
+                When set, responses include `Deprecation` with an RFC 7231 date
+                (taking precedence over `deprecated=True`), and OpenAPI includes
+                `x-deprecation-date` (ISO 8601).
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                URL of the successor version of this *path operation* (RFC 8288).
+
+                When set, responses include
+                `Link: <url>; rel="successor-version"`, and OpenAPI includes
+                `x-successor-url`. Relative or absolute URLs are supported.
+                """
+            ),
+        ] = None,
         include_in_schema: Annotated[
             bool,
             Doc(
@@ -992,6 +1028,9 @@ class FastAPI(Starlette):
             dependencies=dependencies,
             callbacks=callbacks,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             include_in_schema=include_in_schema,
             responses=responses,
             generate_unique_id_function=generate_unique_id_function,
@@ -1176,6 +1215,9 @@ class FastAPI(Starlette):
         response_description: str = "Successful Response",
         responses: dict[int | str, dict[str, Any]] | None = None,
         deprecated: bool | None = None,
+        sunset: datetime | None = None,
+        deprecation_date: datetime | None = None,
+        successor_url: str | None = None,
         methods: list[str] | None = None,
         operation_id: str | None = None,
         response_model_include: IncEx | None = None,
@@ -1204,6 +1246,9 @@ class FastAPI(Starlette):
             response_description=response_description,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             methods=methods,
             operation_id=operation_id,
             response_model_include=response_model_include,
@@ -1311,6 +1356,9 @@ class FastAPI(Starlette):
         response_description: str = "Successful Response",
         responses: dict[int | str, dict[str, Any]] | None = None,
         deprecated: bool | None = None,
+        sunset: datetime | None = None,
+        deprecation_date: datetime | None = None,
+        successor_url: str | None = None,
         methods: list[str] | None = None,
         operation_id: str | None = None,
         response_model_include: IncEx | None = None,
@@ -1340,6 +1388,9 @@ class FastAPI(Starlette):
                 response_description=response_description,
                 responses=responses,
                 deprecated=deprecated,
+                sunset=sunset,
+                deprecation_date=deprecation_date,
+                successor_url=successor_url,
                 methods=methods,
                 operation_id=operation_id,
                 response_model_include=response_model_include,
@@ -1526,6 +1577,41 @@ class FastAPI(Starlette):
                 """
             ),
         ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The sunset date/time for this *path operation* (RFC 8594).
+
+                When set, responses include a `Sunset` header in RFC 7231 date format,
+                and OpenAPI includes `x-sunset` (ISO 8601).
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The date/time when this *path operation* became deprecated (RFC 8898).
+
+                When set, responses include `Deprecation` with an RFC 7231 date
+                (taking precedence over `deprecated=True`), and OpenAPI includes
+                `x-deprecation-date` (ISO 8601).
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                URL of the successor version of this *path operation* (RFC 8288).
+
+                When set, responses include
+                `Link: <url>; rel="successor-version"`, and OpenAPI includes
+                `x-successor-url`. Relative or absolute URLs are supported.
+                """
+            ),
+        ] = None,
         include_in_schema: Annotated[
             bool,
             Doc(
@@ -1637,6 +1723,9 @@ class FastAPI(Starlette):
             dependencies=dependencies,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             include_in_schema=include_in_schema,
             default_response_class=default_response_class,
             callbacks=callbacks,
@@ -1786,6 +1875,41 @@ class FastAPI(Starlette):
                 Mark this *path operation* as deprecated.
 
                 It will be added to the generated OpenAPI (e.g. visible at `/docs`).
+                """
+            ),
+        ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The sunset date/time for this *path operation* (RFC 8594).
+
+                When set, responses include a `Sunset` header in RFC 7231 date format,
+                and OpenAPI includes `x-sunset` (ISO 8601).
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The date/time when this *path operation* became deprecated (RFC 8898).
+
+                When set, responses include `Deprecation` with an RFC 7231 date
+                (taking precedence over `deprecated=True`), and OpenAPI includes
+                `x-deprecation-date` (ISO 8601).
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                URL of the successor version of this *path operation* (RFC 8288).
+
+                When set, responses include
+                `Link: <url>; rel="successor-version"`, and OpenAPI includes
+                `x-successor-url`. Relative or absolute URLs are supported.
                 """
             ),
         ] = None,
@@ -2001,6 +2125,9 @@ class FastAPI(Starlette):
             response_description=response_description,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             operation_id=operation_id,
             response_model_include=response_model_include,
             response_model_exclude=response_model_exclude,
@@ -2159,6 +2286,41 @@ class FastAPI(Starlette):
                 Mark this *path operation* as deprecated.
 
                 It will be added to the generated OpenAPI (e.g. visible at `/docs`).
+                """
+            ),
+        ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The sunset date/time for this *path operation* (RFC 8594).
+
+                When set, responses include a `Sunset` header in RFC 7231 date format,
+                and OpenAPI includes `x-sunset` (ISO 8601).
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The date/time when this *path operation* became deprecated (RFC 8898).
+
+                When set, responses include `Deprecation` with an RFC 7231 date
+                (taking precedence over `deprecated=True`), and OpenAPI includes
+                `x-deprecation-date` (ISO 8601).
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                URL of the successor version of this *path operation* (RFC 8288).
+
+                When set, responses include
+                `Link: <url>; rel="successor-version"`, and OpenAPI includes
+                `x-successor-url`. Relative or absolute URLs are supported.
                 """
             ),
         ] = None,
@@ -2379,6 +2541,9 @@ class FastAPI(Starlette):
             response_description=response_description,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             operation_id=operation_id,
             response_model_include=response_model_include,
             response_model_exclude=response_model_exclude,
@@ -2537,6 +2702,41 @@ class FastAPI(Starlette):
                 Mark this *path operation* as deprecated.
 
                 It will be added to the generated OpenAPI (e.g. visible at `/docs`).
+                """
+            ),
+        ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The sunset date/time for this *path operation* (RFC 8594).
+
+                When set, responses include a `Sunset` header in RFC 7231 date format,
+                and OpenAPI includes `x-sunset` (ISO 8601).
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The date/time when this *path operation* became deprecated (RFC 8898).
+
+                When set, responses include `Deprecation` with an RFC 7231 date
+                (taking precedence over `deprecated=True`), and OpenAPI includes
+                `x-deprecation-date` (ISO 8601).
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                URL of the successor version of this *path operation* (RFC 8288).
+
+                When set, responses include
+                `Link: <url>; rel="successor-version"`, and OpenAPI includes
+                `x-successor-url`. Relative or absolute URLs are supported.
                 """
             ),
         ] = None,
@@ -2757,6 +2957,9 @@ class FastAPI(Starlette):
             response_description=response_description,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             operation_id=operation_id,
             response_model_include=response_model_include,
             response_model_exclude=response_model_exclude,
@@ -2915,6 +3118,41 @@ class FastAPI(Starlette):
                 Mark this *path operation* as deprecated.
 
                 It will be added to the generated OpenAPI (e.g. visible at `/docs`).
+                """
+            ),
+        ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The sunset date/time for this *path operation* (RFC 8594).
+
+                When set, responses include a `Sunset` header in RFC 7231 date format,
+                and OpenAPI includes `x-sunset` (ISO 8601).
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The date/time when this *path operation* became deprecated (RFC 8898).
+
+                When set, responses include `Deprecation` with an RFC 7231 date
+                (taking precedence over `deprecated=True`), and OpenAPI includes
+                `x-deprecation-date` (ISO 8601).
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                URL of the successor version of this *path operation* (RFC 8288).
+
+                When set, responses include
+                `Link: <url>; rel="successor-version"`, and OpenAPI includes
+                `x-successor-url`. Relative or absolute URLs are supported.
                 """
             ),
         ] = None,
@@ -3130,6 +3368,9 @@ class FastAPI(Starlette):
             response_description=response_description,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             operation_id=operation_id,
             response_model_include=response_model_include,
             response_model_exclude=response_model_exclude,
@@ -3288,6 +3529,41 @@ class FastAPI(Starlette):
                 Mark this *path operation* as deprecated.
 
                 It will be added to the generated OpenAPI (e.g. visible at `/docs`).
+                """
+            ),
+        ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The sunset date/time for this *path operation* (RFC 8594).
+
+                When set, responses include a `Sunset` header in RFC 7231 date format,
+                and OpenAPI includes `x-sunset` (ISO 8601).
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The date/time when this *path operation* became deprecated (RFC 8898).
+
+                When set, responses include `Deprecation` with an RFC 7231 date
+                (taking precedence over `deprecated=True`), and OpenAPI includes
+                `x-deprecation-date` (ISO 8601).
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                URL of the successor version of this *path operation* (RFC 8288).
+
+                When set, responses include
+                `Link: <url>; rel="successor-version"`, and OpenAPI includes
+                `x-successor-url`. Relative or absolute URLs are supported.
                 """
             ),
         ] = None,
@@ -3503,6 +3779,9 @@ class FastAPI(Starlette):
             response_description=response_description,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             operation_id=operation_id,
             response_model_include=response_model_include,
             response_model_exclude=response_model_exclude,
@@ -3661,6 +3940,41 @@ class FastAPI(Starlette):
                 Mark this *path operation* as deprecated.
 
                 It will be added to the generated OpenAPI (e.g. visible at `/docs`).
+                """
+            ),
+        ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The sunset date/time for this *path operation* (RFC 8594).
+
+                When set, responses include a `Sunset` header in RFC 7231 date format,
+                and OpenAPI includes `x-sunset` (ISO 8601).
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The date/time when this *path operation* became deprecated (RFC 8898).
+
+                When set, responses include `Deprecation` with an RFC 7231 date
+                (taking precedence over `deprecated=True`), and OpenAPI includes
+                `x-deprecation-date` (ISO 8601).
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                URL of the successor version of this *path operation* (RFC 8288).
+
+                When set, responses include
+                `Link: <url>; rel="successor-version"`, and OpenAPI includes
+                `x-successor-url`. Relative or absolute URLs are supported.
                 """
             ),
         ] = None,
@@ -3876,6 +4190,9 @@ class FastAPI(Starlette):
             response_description=response_description,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             operation_id=operation_id,
             response_model_include=response_model_include,
             response_model_exclude=response_model_exclude,
@@ -4034,6 +4351,41 @@ class FastAPI(Starlette):
                 Mark this *path operation* as deprecated.
 
                 It will be added to the generated OpenAPI (e.g. visible at `/docs`).
+                """
+            ),
+        ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The sunset date/time for this *path operation* (RFC 8594).
+
+                When set, responses include a `Sunset` header in RFC 7231 date format,
+                and OpenAPI includes `x-sunset` (ISO 8601).
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The date/time when this *path operation* became deprecated (RFC 8898).
+
+                When set, responses include `Deprecation` with an RFC 7231 date
+                (taking precedence over `deprecated=True`), and OpenAPI includes
+                `x-deprecation-date` (ISO 8601).
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                URL of the successor version of this *path operation* (RFC 8288).
+
+                When set, responses include
+                `Link: <url>; rel="successor-version"`, and OpenAPI includes
+                `x-successor-url`. Relative or absolute URLs are supported.
                 """
             ),
         ] = None,
@@ -4254,6 +4606,9 @@ class FastAPI(Starlette):
             response_description=response_description,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             operation_id=operation_id,
             response_model_include=response_model_include,
             response_model_exclude=response_model_exclude,
@@ -4412,6 +4767,41 @@ class FastAPI(Starlette):
                 Mark this *path operation* as deprecated.
 
                 It will be added to the generated OpenAPI (e.g. visible at `/docs`).
+                """
+            ),
+        ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The sunset date/time for this *path operation* (RFC 8594).
+
+                When set, responses include a `Sunset` header in RFC 7231 date format,
+                and OpenAPI includes `x-sunset` (ISO 8601).
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                The date/time when this *path operation* became deprecated (RFC 8898).
+
+                When set, responses include `Deprecation` with an RFC 7231 date
+                (taking precedence over `deprecated=True`), and OpenAPI includes
+                `x-deprecation-date` (ISO 8601).
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                URL of the successor version of this *path operation* (RFC 8288).
+
+                When set, responses include
+                `Link: <url>; rel="successor-version"`, and OpenAPI includes
+                `x-successor-url`. Relative or absolute URLs are supported.
                 """
             ),
         ] = None,
@@ -4627,6 +5017,9 @@ class FastAPI(Starlette):
             response_description=response_description,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             operation_id=operation_id,
             response_model_include=response_model_include,
             response_model_exclude=response_model_exclude,

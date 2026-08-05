@@ -29,6 +29,11 @@ from fastapi.dependencies.utils import (
     get_flat_params,
     get_validation_alias,
 )
+from fastapi.deprecation import (
+    DeprecationInfo,
+    deprecation_openapi_extra,
+    merge_deprecation_info,
+)
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import FastAPIDeprecationWarning
 from fastapi.openapi.constants import METHODS_WITH_BODY, REF_PREFIX
@@ -284,6 +289,18 @@ def generate_operation_summary(*, route: routing._APIRouteLike, method: str) -> 
     return route.name.replace("_", " ").title()
 
 
+def _deprecation_info_for_route(route: routing._APIRouteLike) -> DeprecationInfo:
+    return merge_deprecation_info(
+        DeprecationInfo(
+            deprecated=getattr(route, "deprecated", None),
+            sunset=getattr(route, "sunset", None),
+            deprecation_date=getattr(route, "deprecation_date", None),
+            successor_url=getattr(route, "successor_url", None),
+        ),
+        getattr(route, "_router_deprecation", None),
+    )
+
+
 def get_openapi_operation_metadata(
     *, route: routing._APIRouteLike, method: str, operation_ids: set[str]
 ) -> dict[str, Any]:
@@ -303,8 +320,10 @@ def get_openapi_operation_metadata(
         warnings.warn(message, stacklevel=1)
     operation_ids.add(operation_id)
     operation["operationId"] = operation_id
-    if route.deprecated:
-        operation["deprecated"] = route.deprecated
+    deprecation_info = _deprecation_info_for_route(route)
+    if deprecation_info.is_deprecated:
+        operation["deprecated"] = True
+    operation.update(deprecation_openapi_extra(deprecation_info))
     return operation
 
 
