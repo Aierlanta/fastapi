@@ -289,12 +289,13 @@ def test_deprecation_tracking_middleware_skips_websocket():
 
 def test_deprecation_date_only_without_deprecated_flag():
     app = FastAPI()
+    tracking = DeprecationTrackingMiddleware(app)
 
     @app.get("/old", deprecation_date=DEPRECATION_DATE)
     def old():
         return {"ok": True}
 
-    client = TestClient(app)
+    client = TestClient(tracking)
     response = client.get("/old")
     assert response.headers["deprecation"] == format_rfc7231_datetime(DEPRECATION_DATE)
     assert "deprecated" not in client.get("/openapi.json").json()["paths"]["/old"]["get"]
@@ -302,6 +303,10 @@ def test_deprecation_date_only_without_deprecated_flag():
         client.get("/openapi.json").json()["paths"]["/old"]["get"]["x-deprecation-date"]
         == DEPRECATION_DATE.isoformat()
     )
+    assert tracking.get_stats()["/old"] == {
+        "deprecated_hits": 1,
+        "sunset_hits": 0,
+    }
 
 
 def test_nested_include_nearest_wins():
