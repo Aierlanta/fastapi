@@ -29,6 +29,10 @@ from fastapi.dependencies.utils import (
     get_flat_params,
     get_validation_alias,
 )
+from fastapi.deprecation import (
+    format_iso8601_datetime,
+    get_deprecation_info,
+)
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import FastAPIDeprecationWarning
 from fastapi.openapi.constants import METHODS_WITH_BODY, REF_PREFIX
@@ -303,8 +307,17 @@ def get_openapi_operation_metadata(
         warnings.warn(message, stacklevel=1)
     operation_ids.add(operation_id)
     operation["operationId"] = operation_id
-    if route.deprecated:
-        operation["deprecated"] = route.deprecated
+    deprecation_info = get_deprecation_info(route)
+    if deprecation_info.is_deprecated:
+        operation["deprecated"] = True
+    if deprecation_info.sunset is not None:
+        operation["x-sunset"] = format_iso8601_datetime(deprecation_info.sunset)
+    if deprecation_info.deprecation_date is not None:
+        operation["x-deprecation-date"] = format_iso8601_datetime(
+            deprecation_info.deprecation_date
+        )
+    if deprecation_info.successor_url is not None:
+        operation["x-successor-url"] = deprecation_info.successor_url
     return operation
 
 
