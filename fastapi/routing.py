@@ -29,6 +29,8 @@ from contextlib import (
 )
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from email.utils import format_datetime
 from enum import Enum, IntEnum
 from typing import (
     Annotated,
@@ -915,6 +917,47 @@ def _restore_fastapi_scope_key(scope: Scope, key: str, previous: Any) -> None:
         fastapi_scope[key] = previous
 
 
+
+def _first_not_none(*values: Any) -> Any:
+    for value in values:
+        if value is not None:
+            return value
+    return None
+
+
+def _format_http_date(dt: datetime) -> str:
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt = dt.astimezone(timezone.utc)
+    return format_datetime(dt, usegmt=True)
+
+
+def _apply_deprecation_headers(response: Response, route: Any) -> None:
+    headers = response.headers
+    deprecation_date = getattr(route, "deprecation_date", None)
+    deprecated = getattr(route, "deprecated", None)
+    sunset = getattr(route, "sunset", None)
+    successor_url = getattr(route, "successor_url", None)
+
+    if "deprecation" not in headers:
+        if deprecation_date is not None:
+            headers["Deprecation"] = _format_http_date(deprecation_date)
+        elif deprecated:
+            headers["Deprecation"] = "true"
+
+    if sunset is not None and "sunset" not in headers:
+        headers["Sunset"] = _format_http_date(sunset)
+
+    if successor_url is not None:
+        new_link = f'<{successor_url}>; rel="successor-version"'
+        existing_link = headers.get("link")
+        if existing_link:
+            headers["Link"] = f"{existing_link}, {new_link}"
+        else:
+            headers["Link"] = new_link
+
+
 class _APIRouteLike(Protocol):
     path: str
     endpoint: Callable[..., Any]
@@ -923,6 +966,9 @@ class _APIRouteLike(Protocol):
     summary: str | None
     response_description: str
     deprecated: bool | None
+    sunset: datetime | None
+    deprecation_date: datetime | None
+    successor_url: str | None
     operation_id: str | None
     response_model_include: IncEx | None
     response_model_exclude: IncEx | None
@@ -972,6 +1018,9 @@ def _populate_api_route_state(
     response_description: str = "Successful Response",
     responses: dict[int | str, dict[str, Any]] | None = None,
     deprecated: bool | None = None,
+    sunset: datetime | None = None,
+    deprecation_date: datetime | None = None,
+    successor_url: str | None = None,
     name: str | None = None,
     methods: set[str] | list[str] | None = None,
     operation_id: str | None = None,
@@ -998,6 +1047,9 @@ def _populate_api_route_state(
     route.summary = summary
     route.response_description = response_description
     route.deprecated = deprecated
+    route.sunset = sunset
+    route.deprecation_date = deprecation_date
+    route.successor_url = successor_url
     route.operation_id = operation_id
     route.response_model_include = response_model_include
     route.response_model_exclude = response_model_exclude
@@ -1129,6 +1181,9 @@ class APIRoute(routing.Route):
     summary: str | None
     response_description: str
     deprecated: bool | None
+    sunset: datetime | None
+    deprecation_date: datetime | None
+    successor_url: str | None
     operation_id: str | None
     response_model_include: IncEx | None
     response_model_exclude: IncEx | None
@@ -1172,6 +1227,9 @@ class APIRoute(routing.Route):
         response_description: str = "Successful Response",
         responses: dict[int | str, dict[str, Any]] | None = None,
         deprecated: bool | None = None,
+        sunset: datetime | None = None,
+        deprecation_date: datetime | None = None,
+        successor_url: str | None = None,
         name: str | None = None,
         methods: set[str] | list[str] | None = None,
         operation_id: str | None = None,
@@ -1203,6 +1261,9 @@ class APIRoute(routing.Route):
             response_description=response_description,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             name=name,
             methods=methods,
             operation_id=operation_id,
@@ -1229,7 +1290,7 @@ class APIRoute(routing.Route):
         effective_context = _effective_route_context_var.get()
         if effective_context is not None and effective_context.original_route is self:
             route = cast(_APIRouteLike, effective_context)
-        return get_request_handler(
+        request_handler = get_request_handler(
             dependant=route.dependant,
             body_field=route.body_field,
             status_code=route.status_code,
@@ -1247,6 +1308,13 @@ class APIRoute(routing.Route):
             stream_item_field=route.stream_item_field,
             is_json_stream=route.is_json_stream,
         )
+
+        async def app_with_deprecation_headers(request: Request) -> Response:
+            response = await request_handler(request)
+            _apply_deprecation_headers(response, route)
+            return response
+
+        return app_with_deprecation_headers
 
     def matches(self, scope: Scope) -> tuple[Match, Scope]:
         effective_context = _get_scope_effective_route_context(scope)
@@ -1293,6 +1361,13 @@ class _RouterIncludeContext:
     responses: dict[int | str, dict[str, Any]] = field(default_factory=dict)
     callbacks: list[BaseRoute] = field(default_factory=list)
     deprecated: bool | None = None
+    sunset: datetime | None = None
+    deprecation_date: datetime | None = None
+    successor_url: str | None = None
+    router_deprecated: bool | None = None
+    router_sunset: datetime | None = None
+    router_deprecation_date: datetime | None = None
+    router_successor_url: str | None = None
     include_in_schema: bool = True
     generate_unique_id_function: Callable[[APIRoute], str] | DefaultPlaceholder = field(
         default_factory=lambda: Default(generate_unique_id)
@@ -1317,6 +1392,9 @@ class _RouterIncludeContext:
         responses: dict[int | str, dict[str, Any]] | None = None,
         callbacks: list[BaseRoute] | None = None,
         deprecated: bool | None = None,
+        sunset: datetime | None = None,
+        deprecation_date: datetime | None = None,
+        successor_url: str | None = None,
         include_in_schema: bool = True,
         generate_unique_id_function: Callable[[APIRoute], str]
         | DefaultPlaceholder = Default(generate_unique_id),
@@ -1331,7 +1409,14 @@ class _RouterIncludeContext:
             ),
             responses={**parent_router.responses, **(responses or {})},
             callbacks=[*parent_router.callbacks, *(callbacks or [])],
-            deprecated=deprecated or parent_router.deprecated,
+            deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
+            router_deprecated=parent_router.deprecated,
+            router_sunset=parent_router.sunset,
+            router_deprecation_date=parent_router.deprecation_date,
+            router_successor_url=parent_router.successor_url,
             include_in_schema=parent_router.include_in_schema and include_in_schema,
             generate_unique_id_function=get_value_or_default(
                 generate_unique_id_function, parent_router.generate_unique_id_function
@@ -1353,7 +1438,24 @@ class _RouterIncludeContext:
             ),
             responses={**self.responses, **child_context.responses},
             callbacks=[*self.callbacks, *child_context.callbacks],
-            deprecated=self.deprecated or child_context.deprecated,
+            deprecated=_first_not_none(child_context.deprecated, self.deprecated),
+            sunset=_first_not_none(child_context.sunset, self.sunset),
+            deprecation_date=_first_not_none(
+                child_context.deprecation_date, self.deprecation_date
+            ),
+            successor_url=_first_not_none(
+                child_context.successor_url, self.successor_url
+            ),
+            router_deprecated=_first_not_none(
+                child_context.router_deprecated, self.router_deprecated
+            ),
+            router_sunset=_first_not_none(child_context.router_sunset, self.router_sunset),
+            router_deprecation_date=_first_not_none(
+                child_context.router_deprecation_date, self.router_deprecation_date
+            ),
+            router_successor_url=_first_not_none(
+                child_context.router_successor_url, self.router_successor_url
+            ),
             include_in_schema=self.include_in_schema
             and child_context.include_in_schema,
             generate_unique_id_function=get_value_or_default(
@@ -1382,6 +1484,9 @@ class _EffectiveRouteContext:
     summary: str | None = None
     response_description: str = "Successful Response"
     deprecated: bool | None = None
+    sunset: datetime | None = None
+    deprecation_date: datetime | None = None
+    successor_url: str | None = None
     operation_id: str | None = None
     response_model_include: IncEx | None = None
     response_model_exclude: IncEx | None = None
@@ -1443,7 +1548,36 @@ class _EffectiveRouteContext:
             description=route.description,
             response_description=route.response_description,
             responses={**include_context.responses, **route.responses},
-            deprecated=route.deprecated or include_context.deprecated,
+            deprecated=_first_not_none(
+                route.deprecated
+                if getattr(route, "_deprecated_explicit", False)
+                else None,
+                include_context.deprecated,
+                include_context.included_router.deprecated,
+                include_context.router_deprecated,
+            ),
+            sunset=_first_not_none(
+                route.sunset if getattr(route, "_sunset_explicit", False) else None,
+                include_context.sunset,
+                include_context.included_router.sunset,
+                include_context.router_sunset,
+            ),
+            deprecation_date=_first_not_none(
+                route.deprecation_date
+                if getattr(route, "_deprecation_date_explicit", False)
+                else None,
+                include_context.deprecation_date,
+                include_context.included_router.deprecation_date,
+                include_context.router_deprecation_date,
+            ),
+            successor_url=_first_not_none(
+                route.successor_url
+                if getattr(route, "_successor_url_explicit", False)
+                else None,
+                include_context.successor_url,
+                include_context.included_router.successor_url,
+                include_context.router_successor_url,
+            ),
             methods=route.methods,
             operation_id=route.operation_id,
             response_model_include=route.response_model_include,
@@ -2464,6 +2598,41 @@ class APIRouter(routing.Router):
                 """
             ),
         ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional sunset date/time for all *path operations* in this router.
+
+                When set, responses include an RFC 8594 `Sunset` header, and the
+                value is exposed in OpenAPI as `x-sunset`.
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional deprecation date/time for all *path operations* in this router.
+
+                When set, responses include an RFC 8898 `Deprecation` header with
+                this date (taking precedence over `deprecated=True`), and the
+                value is exposed in OpenAPI as `x-deprecation-date`.
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                An optional successor URL for all *path operations* in this router.
+
+                When set, responses include an RFC 8288 `Link` header with
+                `rel="successor-version"`, and the value is exposed in OpenAPI as
+                `x-successor-url`.
+                """
+            ),
+        ] = None,
         include_in_schema: Annotated[
             bool,
             Doc(
@@ -2555,6 +2724,9 @@ class APIRouter(routing.Router):
         self.tags: list[str | Enum] = tags or []
         self.dependencies = list(dependencies or [])
         self.deprecated = deprecated
+        self.sunset = sunset
+        self.deprecation_date = deprecation_date
+        self.successor_url = successor_url
         self.include_in_schema = include_in_schema
         self.responses = responses or {}
         self.callbacks = callbacks or []
@@ -2900,6 +3072,9 @@ class APIRouter(routing.Router):
         response_description: str = "Successful Response",
         responses: dict[int | str, dict[str, Any]] | None = None,
         deprecated: bool | None = None,
+        sunset: datetime | None = None,
+        deprecation_date: datetime | None = None,
+        successor_url: str | None = None,
         methods: set[str] | list[str] | None = None,
         operation_id: str | None = None,
         response_model_include: IncEx | None = None,
@@ -2936,6 +3111,10 @@ class APIRouter(routing.Router):
         current_generate_unique_id = get_value_or_default(
             generate_unique_id_function, self.generate_unique_id_function
         )
+        deprecated_explicit = deprecated is not None
+        sunset_explicit = sunset is not None
+        deprecation_date_explicit = deprecation_date is not None
+        successor_url_explicit = successor_url is not None
         route = route_class(
             self.prefix + path,
             endpoint=endpoint,
@@ -2947,7 +3126,10 @@ class APIRouter(routing.Router):
             description=description,
             response_description=response_description,
             responses=combined_responses,
-            deprecated=deprecated or self.deprecated,
+            deprecated=_first_not_none(deprecated, self.deprecated),
+            sunset=_first_not_none(sunset, self.sunset),
+            deprecation_date=_first_not_none(deprecation_date, self.deprecation_date),
+            successor_url=_first_not_none(successor_url, self.successor_url),
             methods=methods,
             operation_id=operation_id,
             response_model_include=response_model_include,
@@ -2967,6 +3149,10 @@ class APIRouter(routing.Router):
                 strict_content_type, self.strict_content_type
             ),
         )
+        route._deprecated_explicit = deprecated_explicit
+        route._sunset_explicit = sunset_explicit
+        route._deprecation_date_explicit = deprecation_date_explicit
+        route._successor_url_explicit = successor_url_explicit
         self.routes.append(route)
         self._mark_routes_changed()
 
@@ -2983,6 +3169,9 @@ class APIRouter(routing.Router):
         response_description: str = "Successful Response",
         responses: dict[int | str, dict[str, Any]] | None = None,
         deprecated: bool | None = None,
+        sunset: datetime | None = None,
+        deprecation_date: datetime | None = None,
+        successor_url: str | None = None,
         methods: list[str] | None = None,
         operation_id: str | None = None,
         response_model_include: IncEx | None = None,
@@ -3013,6 +3202,9 @@ class APIRouter(routing.Router):
                 response_description=response_description,
                 responses=responses,
                 deprecated=deprecated,
+                sunset=sunset,
+                deprecation_date=deprecation_date,
+                successor_url=successor_url,
                 methods=methods,
                 operation_id=operation_id,
                 response_model_include=response_model_include,
@@ -3215,6 +3407,41 @@ class APIRouter(routing.Router):
                 """
             ),
         ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional sunset date/time for all *path operations* in this router.
+
+                When set, responses include an RFC 8594 `Sunset` header, and the
+                value is exposed in OpenAPI as `x-sunset`.
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional deprecation date/time for all *path operations* in this router.
+
+                When set, responses include an RFC 8898 `Deprecation` header with
+                this date (taking precedence over `deprecated=True`), and the
+                value is exposed in OpenAPI as `x-deprecation-date`.
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                An optional successor URL for all *path operations* in this router.
+
+                When set, responses include an RFC 8288 `Link` header with
+                `rel="successor-version"`, and the value is exposed in OpenAPI as
+                `x-successor-url`.
+                """
+            ),
+        ] = None,
         include_in_schema: Annotated[
             bool,
             Doc(
@@ -3303,6 +3530,9 @@ class APIRouter(routing.Router):
             responses=responses,
             callbacks=callbacks,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             include_in_schema=include_in_schema,
             generate_unique_id_function=generate_unique_id_function,
         )
@@ -3462,6 +3692,41 @@ class APIRouter(routing.Router):
                 Mark this *path operation* as deprecated.
 
                 It will be added to the generated OpenAPI (e.g. visible at `/docs`).
+                """
+            ),
+        ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional sunset date/time for this *path operation*.
+
+                When set, responses include an RFC 8594 `Sunset` header, and the
+                value is exposed in OpenAPI as `x-sunset`.
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional deprecation date/time for this *path operation*.
+
+                When set, responses include an RFC 8898 `Deprecation` header with
+                this date (taking precedence over `deprecated=True`), and the
+                value is exposed in OpenAPI as `x-deprecation-date`.
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                An optional successor URL for this *path operation*.
+
+                When set, responses include an RFC 8288 `Link` header with
+                `rel="successor-version"`, and the value is exposed in OpenAPI as
+                `x-successor-url`.
                 """
             ),
         ] = None,
@@ -3680,6 +3945,9 @@ class APIRouter(routing.Router):
             response_description=response_description,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             methods=["GET"],
             operation_id=operation_id,
             response_model_include=response_model_include,
@@ -3839,6 +4107,41 @@ class APIRouter(routing.Router):
                 Mark this *path operation* as deprecated.
 
                 It will be added to the generated OpenAPI (e.g. visible at `/docs`).
+                """
+            ),
+        ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional sunset date/time for this *path operation*.
+
+                When set, responses include an RFC 8594 `Sunset` header, and the
+                value is exposed in OpenAPI as `x-sunset`.
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional deprecation date/time for this *path operation*.
+
+                When set, responses include an RFC 8898 `Deprecation` header with
+                this date (taking precedence over `deprecated=True`), and the
+                value is exposed in OpenAPI as `x-deprecation-date`.
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                An optional successor URL for this *path operation*.
+
+                When set, responses include an RFC 8288 `Link` header with
+                `rel="successor-version"`, and the value is exposed in OpenAPI as
+                `x-successor-url`.
                 """
             ),
         ] = None,
@@ -4062,6 +4365,9 @@ class APIRouter(routing.Router):
             response_description=response_description,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             methods=["PUT"],
             operation_id=operation_id,
             response_model_include=response_model_include,
@@ -4221,6 +4527,41 @@ class APIRouter(routing.Router):
                 Mark this *path operation* as deprecated.
 
                 It will be added to the generated OpenAPI (e.g. visible at `/docs`).
+                """
+            ),
+        ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional sunset date/time for this *path operation*.
+
+                When set, responses include an RFC 8594 `Sunset` header, and the
+                value is exposed in OpenAPI as `x-sunset`.
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional deprecation date/time for this *path operation*.
+
+                When set, responses include an RFC 8898 `Deprecation` header with
+                this date (taking precedence over `deprecated=True`), and the
+                value is exposed in OpenAPI as `x-deprecation-date`.
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                An optional successor URL for this *path operation*.
+
+                When set, responses include an RFC 8288 `Link` header with
+                `rel="successor-version"`, and the value is exposed in OpenAPI as
+                `x-successor-url`.
                 """
             ),
         ] = None,
@@ -4444,6 +4785,9 @@ class APIRouter(routing.Router):
             response_description=response_description,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             methods=["POST"],
             operation_id=operation_id,
             response_model_include=response_model_include,
@@ -4603,6 +4947,41 @@ class APIRouter(routing.Router):
                 Mark this *path operation* as deprecated.
 
                 It will be added to the generated OpenAPI (e.g. visible at `/docs`).
+                """
+            ),
+        ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional sunset date/time for this *path operation*.
+
+                When set, responses include an RFC 8594 `Sunset` header, and the
+                value is exposed in OpenAPI as `x-sunset`.
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional deprecation date/time for this *path operation*.
+
+                When set, responses include an RFC 8898 `Deprecation` header with
+                this date (taking precedence over `deprecated=True`), and the
+                value is exposed in OpenAPI as `x-deprecation-date`.
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                An optional successor URL for this *path operation*.
+
+                When set, responses include an RFC 8288 `Link` header with
+                `rel="successor-version"`, and the value is exposed in OpenAPI as
+                `x-successor-url`.
                 """
             ),
         ] = None,
@@ -4821,6 +5200,9 @@ class APIRouter(routing.Router):
             response_description=response_description,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             methods=["DELETE"],
             operation_id=operation_id,
             response_model_include=response_model_include,
@@ -4980,6 +5362,41 @@ class APIRouter(routing.Router):
                 Mark this *path operation* as deprecated.
 
                 It will be added to the generated OpenAPI (e.g. visible at `/docs`).
+                """
+            ),
+        ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional sunset date/time for this *path operation*.
+
+                When set, responses include an RFC 8594 `Sunset` header, and the
+                value is exposed in OpenAPI as `x-sunset`.
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional deprecation date/time for this *path operation*.
+
+                When set, responses include an RFC 8898 `Deprecation` header with
+                this date (taking precedence over `deprecated=True`), and the
+                value is exposed in OpenAPI as `x-deprecation-date`.
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                An optional successor URL for this *path operation*.
+
+                When set, responses include an RFC 8288 `Link` header with
+                `rel="successor-version"`, and the value is exposed in OpenAPI as
+                `x-successor-url`.
                 """
             ),
         ] = None,
@@ -5198,6 +5615,9 @@ class APIRouter(routing.Router):
             response_description=response_description,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             methods=["OPTIONS"],
             operation_id=operation_id,
             response_model_include=response_model_include,
@@ -5357,6 +5777,41 @@ class APIRouter(routing.Router):
                 Mark this *path operation* as deprecated.
 
                 It will be added to the generated OpenAPI (e.g. visible at `/docs`).
+                """
+            ),
+        ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional sunset date/time for this *path operation*.
+
+                When set, responses include an RFC 8594 `Sunset` header, and the
+                value is exposed in OpenAPI as `x-sunset`.
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional deprecation date/time for this *path operation*.
+
+                When set, responses include an RFC 8898 `Deprecation` header with
+                this date (taking precedence over `deprecated=True`), and the
+                value is exposed in OpenAPI as `x-deprecation-date`.
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                An optional successor URL for this *path operation*.
+
+                When set, responses include an RFC 8288 `Link` header with
+                `rel="successor-version"`, and the value is exposed in OpenAPI as
+                `x-successor-url`.
                 """
             ),
         ] = None,
@@ -5580,6 +6035,9 @@ class APIRouter(routing.Router):
             response_description=response_description,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             methods=["HEAD"],
             operation_id=operation_id,
             response_model_include=response_model_include,
@@ -5739,6 +6197,41 @@ class APIRouter(routing.Router):
                 Mark this *path operation* as deprecated.
 
                 It will be added to the generated OpenAPI (e.g. visible at `/docs`).
+                """
+            ),
+        ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional sunset date/time for this *path operation*.
+
+                When set, responses include an RFC 8594 `Sunset` header, and the
+                value is exposed in OpenAPI as `x-sunset`.
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional deprecation date/time for this *path operation*.
+
+                When set, responses include an RFC 8898 `Deprecation` header with
+                this date (taking precedence over `deprecated=True`), and the
+                value is exposed in OpenAPI as `x-deprecation-date`.
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                An optional successor URL for this *path operation*.
+
+                When set, responses include an RFC 8288 `Link` header with
+                `rel="successor-version"`, and the value is exposed in OpenAPI as
+                `x-successor-url`.
                 """
             ),
         ] = None,
@@ -5962,6 +6455,9 @@ class APIRouter(routing.Router):
             response_description=response_description,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             methods=["PATCH"],
             operation_id=operation_id,
             response_model_include=response_model_include,
@@ -6121,6 +6617,41 @@ class APIRouter(routing.Router):
                 Mark this *path operation* as deprecated.
 
                 It will be added to the generated OpenAPI (e.g. visible at `/docs`).
+                """
+            ),
+        ] = None,
+        sunset: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional sunset date/time for this *path operation*.
+
+                When set, responses include an RFC 8594 `Sunset` header, and the
+                value is exposed in OpenAPI as `x-sunset`.
+                """
+            ),
+        ] = None,
+        deprecation_date: Annotated[
+            datetime | None,
+            Doc(
+                """
+                An optional deprecation date/time for this *path operation*.
+
+                When set, responses include an RFC 8898 `Deprecation` header with
+                this date (taking precedence over `deprecated=True`), and the
+                value is exposed in OpenAPI as `x-deprecation-date`.
+                """
+            ),
+        ] = None,
+        successor_url: Annotated[
+            str | None,
+            Doc(
+                """
+                An optional successor URL for this *path operation*.
+
+                When set, responses include an RFC 8288 `Link` header with
+                `rel="successor-version"`, and the value is exposed in OpenAPI as
+                `x-successor-url`.
                 """
             ),
         ] = None,
@@ -6344,6 +6875,9 @@ class APIRouter(routing.Router):
             response_description=response_description,
             responses=responses,
             deprecated=deprecated,
+            sunset=sunset,
+            deprecation_date=deprecation_date,
+            successor_url=successor_url,
             methods=["TRACE"],
             operation_id=operation_id,
             response_model_include=response_model_include,
