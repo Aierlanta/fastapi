@@ -1550,21 +1550,21 @@ class _EffectiveRouteContext:
             responses={**include_context.responses, **route.responses},
             deprecated=_first_not_none(
                 route.deprecated
-                if getattr(route, "_deprecated_explicit", False)
+                if getattr(route, "_deprecated_explicit", True)
                 else None,
                 include_context.deprecated,
                 include_context.included_router.deprecated,
                 include_context.router_deprecated,
             ),
             sunset=_first_not_none(
-                route.sunset if getattr(route, "_sunset_explicit", False) else None,
+                route.sunset if getattr(route, "_sunset_explicit", True) else None,
                 include_context.sunset,
                 include_context.included_router.sunset,
                 include_context.router_sunset,
             ),
             deprecation_date=_first_not_none(
                 route.deprecation_date
-                if getattr(route, "_deprecation_date_explicit", False)
+                if getattr(route, "_deprecation_date_explicit", True)
                 else None,
                 include_context.deprecation_date,
                 include_context.included_router.deprecation_date,
@@ -1572,7 +1572,7 @@ class _EffectiveRouteContext:
             ),
             successor_url=_first_not_none(
                 route.successor_url
-                if getattr(route, "_successor_url_explicit", False)
+                if getattr(route, "_successor_url_explicit", True)
                 else None,
                 include_context.successor_url,
                 include_context.included_router.successor_url,
