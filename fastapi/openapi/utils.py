@@ -305,6 +305,15 @@ def get_openapi_operation_metadata(
     operation["operationId"] = operation_id
     if route.deprecated:
         operation["deprecated"] = route.deprecated
+    sunset = getattr(route, "sunset", None)
+    if sunset is not None:
+        operation["x-sunset"] = sunset.isoformat()
+    deprecation_date = getattr(route, "deprecation_date", None)
+    if deprecation_date is not None:
+        operation["x-deprecation-date"] = deprecation_date.isoformat()
+    successor_url = getattr(route, "successor_url", None)
+    if successor_url is not None:
+        operation["x-successor-url"] = successor_url
     return operation
 
 
