@@ -15,6 +15,7 @@ from fastapi._compat import (
     get_schema_from_model_field,
     lenient_issubclass,
 )
+from fastapi._deprecation import format_iso8601, is_route_deprecated
 from fastapi.datastructures import DefaultPlaceholder, _Unset
 from fastapi.dependencies.models import (
     Dependant,
@@ -303,8 +304,14 @@ def get_openapi_operation_metadata(
         warnings.warn(message, stacklevel=1)
     operation_ids.add(operation_id)
     operation["operationId"] = operation_id
-    if route.deprecated:
-        operation["deprecated"] = route.deprecated
+    if is_route_deprecated(route):
+        operation["deprecated"] = True
+    if getattr(route, "sunset", None) is not None:
+        operation["x-sunset"] = format_iso8601(route.sunset)
+    if getattr(route, "deprecation_date", None) is not None:
+        operation["x-deprecation-date"] = format_iso8601(route.deprecation_date)
+    if getattr(route, "successor_url", None) is not None:
+        operation["x-successor-url"] = route.successor_url
     return operation
 
 
